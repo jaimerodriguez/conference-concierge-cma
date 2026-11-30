@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### 2026-11-30
+
+#### Fixed
+- README: the companion write-up link pointed at a `2026/11/23` URL that returns 404; it now
+  points at `https://jaimerodriguez.com/2026/11/24/claude-managed-agents.html`.
+
 ### 2026-11-24
 
 #### Changed

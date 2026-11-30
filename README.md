@@ -17,7 +17,7 @@ points to the exact lines that implement it, and the source carries matching mar
 
 Search the repo for `Guide 05 ·` to see every step of a guide in place.
 
-The companion write-up, [Claude Managed Agents: What You Get, What You Give Up](https://jaimerodriguez.com/2026/11/23/claude-managed-agents.html),
+The companion write-up, [Claude Managed Agents: What You Get, What You Give Up](https://jaimerodriguez.com/2026/11/24/claude-managed-agents.html),
 covers what CMA is, the case for a managed platform, and what you trade for it. This repo is
 the hands-on part.
 
