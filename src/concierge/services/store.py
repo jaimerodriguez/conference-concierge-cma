@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     room TEXT NOT NULL,
     starts_at TEXT NOT NULL,
     ends_at TEXT NOT NULL,
+    proposal_id TEXT REFERENCES proposals(id),
     created_by TEXT NOT NULL,
     created_at REAL NOT NULL
 );
@@ -95,6 +96,7 @@ class Store:
         with self._connect() as db:
             db.executescript(SCHEMA)
             _migrate_member_name_to_contact_email(db)
+            _migrate_calendar_proposal_id(db)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -282,11 +284,37 @@ class Store:
         rows = self._all("SELECT * FROM calendar_events ORDER BY starts_at")
         return [row for row in rows if date is None or row["starts_at"].startswith(date)]
 
+    def list_agenda(self) -> list[dict[str, Any]]:
+        """Every booking in time order, with the talk it is for (if any) and its speaker."""
+        return self._all(
+            "SELECT c.id, c.title, c.room, c.starts_at, c.ends_at, c.proposal_id,"
+            " p.title AS proposal_title, p.track, p.format, m.contact_email"
+            " FROM calendar_events c LEFT JOIN proposals p ON p.id = c.proposal_id"
+            " LEFT JOIN members m ON m.id = p.member_id ORDER BY c.starts_at, c.room"
+        )
+
     def add_calendar_event(
-        self, *, title: str, room: str, starts_at: str, ends_at: str, created_by: str
+        self,
+        *,
+        title: str,
+        room: str,
+        starts_at: str,
+        ends_at: str,
+        created_by: str,
+        proposal_id: str | None = None,
     ) -> dict[str, Any]:
+        """Book a room. `proposal_id` ties the booking to a talk; leave it out for a break."""
         if ends_at <= starts_at:
             raise ValueError("ends_at must be after starts_at")
+        if proposal_id is not None:
+            if self.get_proposal(proposal_id) is None:
+                raise ValueError(f"Unknown proposal {proposal_id}")
+            booked = self._one("SELECT * FROM calendar_events WHERE proposal_id = ?", proposal_id)
+            if booked:
+                raise ValueError(
+                    f"Proposal {proposal_id} is already booked in {booked['room']} "
+                    f"{booked['starts_at']} to {booked['ends_at']}"
+                )
         for event in self.list_calendar_events():
             overlaps = starts_at < event["ends_at"] and event["starts_at"] < ends_at
             if event["room"] == room and overlaps:
@@ -297,9 +325,9 @@ class Store:
         event_id = new_id("cal")
         with self._connect() as db:
             db.execute(
-                "INSERT INTO calendar_events (id, title, room, starts_at, ends_at, created_by,"
-                " created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (event_id, title, room, starts_at, ends_at, created_by, time.time()),
+                "INSERT INTO calendar_events (id, title, room, starts_at, ends_at, proposal_id,"
+                " created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (event_id, title, room, starts_at, ends_at, proposal_id, created_by, time.time()),
             )
         return self._one("SELECT * FROM calendar_events WHERE id = ?", event_id)  # type: ignore[return-value]
 
@@ -392,6 +420,13 @@ class Store:
     def delete_oauth_token(self, token: str) -> None:
         with self._connect() as db:
             db.execute("DELETE FROM oauth_tokens WHERE token = ?", (token,))
+
+
+def _migrate_calendar_proposal_id(db: sqlite3.Connection) -> None:
+    """Add the proposal link to a calendar table made before bookings had one."""
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(calendar_events)")}
+    if "proposal_id" not in columns:
+        db.execute("ALTER TABLE calendar_events ADD COLUMN proposal_id TEXT")
 
 
 def _migrate_member_name_to_contact_email(db: sqlite3.Connection) -> None:

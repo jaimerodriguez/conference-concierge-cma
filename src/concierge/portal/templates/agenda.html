@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Agenda{% endblock %}
+{% block styles %}
+<style>
+  :root { --page: 48rem; }
+  .zone-note { margin-top: .5rem; }
+  .day { margin-top: 1.75rem; }
+  .day h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+  .sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+  .session { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: .25rem 1rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: .6rem; padding: .8rem 1rem; box-shadow: var(--shadow); }
+  .session.other { border-left-color: var(--border); box-shadow: none; }
+  .when b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .when .tz { font-weight: 600; color: var(--accent-text); }
+  .when span { display: block; font-size: .85rem; color: var(--muted); }
+  .session h3 { font-size: 1.05rem; line-height: 1.3; margin: 0; }
+  .session h3 a { color: inherit; }
+  .meta { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+  .pill.room { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+  .speaker { margin: .4rem 0 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+  @media (max-width: 34rem) { .session { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block body %}
+<h1>Agenda</h1>
+<p class="lede">The scheduled sessions for {{ catalog.event.name }}.</p>
+{% if days %}
+<p class="muted zone-note">All times are in the event's time zone, {{ catalog.event.timezone }} ({{ days[0].sessions[0].zone }}).
+  <span id="viewer-zone" hidden></span></p>
+
+{% for day in days %}
+<section class="day">
+  <h2>{{ day.label }}</h2>
+  <ol class="sessions">
+    {% for session in day.sessions %}
+    <li class="session{% if not session.proposal_id %} other{% endif %}">
+      <div class="when">
+        <b><time datetime="{{ session.start_iso }}">{{ session.start }}</time> –
+           <time datetime="{{ session.end_iso }}">{{ session.end }}</time> <span class="tz" style="display:inline">{{ session.zone }}</span></b>
+        <span>{{ session.minutes }} min</span>
+        <span class="local" data-start="{{ session.start_iso }}" data-end="{{ session.end_iso }}" hidden></span>
+      </div>
+      <div>
+        <h3>{% if session.proposal_id %}<a href="{{ url_for('board') }}#{{ session.proposal_id }}">{{ session.proposal_title }}</a>{% else %}{{ session.title }}{% endif %}</h3>
+        <div class="meta">
+          <span class="pill room">{{ session.room }}</span>
+          {% if session.track %}<span class="pill">{{ track_names.get(session.track, session.track) }}</span>{% endif %}
+          {% if session.format %}<span class="pill">{{ session.format }}</span>{% endif %}
+        </div>
+        {% if session.contact_email %}<p class="speaker" title="Masked to protect the speaker's privacy">Speaker: {{ session.contact_email | mask_email }}</p>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+
+<script>
+  // Adds each session's time in the viewer's own zone, when that differs from the event's.
+  (() => {
+    const clock = { hour: "numeric", minute: "2-digit" };
+    const eventZone = {{ catalog.event.timezone | tojson }};
+    const wall = (date, timeZone) => date.toLocaleString("en-US", { timeZone });
+    const first = new Date(document.querySelector(".local").dataset.start);
+    if (wall(first, eventZone) === wall(first, undefined)) return;  // same clock: nothing to add
+    const start = new Intl.DateTimeFormat(undefined, { weekday: "short", ...clock });
+    const end = new Intl.DateTimeFormat(undefined, { ...clock, timeZoneName: "short" });
+    document.querySelectorAll(".local").forEach((el) => {
+      el.textContent = `Your time: ${start.format(new Date(el.dataset.start))} – ${end.format(new Date(el.dataset.end))}`;
+      el.hidden = false;
+    });
+    const note = document.getElementById("viewer-zone");
+    note.textContent = `Your own time (${Intl.DateTimeFormat().resolvedOptions().timeZone}) is shown under each one.`;
+    note.hidden = false;
+  })();
+</script>
+{% else %}
+<p class="panel">No sessions are scheduled yet. The agenda appears here once the organizer books the accepted talks. Meanwhile, see the <a href="{{ url_for('board') }}">proposal board</a>.</p>
+{% endif %}
+{% endblock %}

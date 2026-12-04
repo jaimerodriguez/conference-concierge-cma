@@ -248,7 +248,7 @@ src/concierge/
   proposals.py, sample_data.py      submitting proposals; `data sample`
   memory.py, vaults.py, oauth_client.py, telemetry.py
   services/         mock OAuth server, Calendar MCP, Event DB MCP, sponsor API
-  portal/           the proposal form and proposal board
+  portal/           the proposal form, proposal board, and agenda page
 phase2/      a-self-hosted-sandbox/ and b-self-hosted-service/
 docs/        SPEC.md and the task guides
 tests/       run without an API key

@@ -72,6 +72,7 @@
       <nav>
         <a href="{{ url_for('index') }}"{% if request.url.path == url_for('index').path %} aria-current="page"{% endif %}>Propose a talk</a>
         <a href="{{ url_for('board') }}"{% if request.url.path == url_for('board').path %} aria-current="page"{% endif %}>Proposal board</a>
+        <a href="{{ url_for('agenda') }}"{% if request.url.path == url_for('agenda').path %} aria-current="page"{% endif %}>Agenda</a>
       </nav>
     </div>
   </header>

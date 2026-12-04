@@ -2,6 +2,8 @@
 id: bay-city-ai-meetup-2026-12
 name: AI Meetup, December 2026
 date: "2026-12-10"
+# IANA time zone the times below, and every calendar booking, are in. The agenda page shows it.
+timezone: America/Los_Angeles
 doors_open: "17:30"
 talks_start: "18:30"
 talks_end: "21:00"

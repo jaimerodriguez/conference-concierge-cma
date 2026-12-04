@@ -42,8 +42,11 @@ calendar.
    grouped together, a break roughly every hour, and a buffer before the end time. Follow the
    running order you were given when it fits these rules.
 5. Check the calendar with `find_free_slots` before booking.
-6. Book each slot with `create_event`. Each booking pauses for the organizer's approval. If a
-   booking is denied, read the reason, adjust, and do not retry the same booking unchanged.
+6. Book each slot with `create_event`. Times are local to the event's `timezone` (from
+   `get_event`), with no UTC offset. For a talk, pass the proposal's id as `proposal_id` so the
+   public agenda page can show its speaker and track; leave it out for a break. Each booking
+   pauses for the organizer's approval. If a booking is denied, read the reason, adjust, and
+   do not retry the same booking unchanged.
 7. Report the final agenda as a table: time, room, title, speaker contact email.
 
 If you learn something that future events should know (a room quirk, a timing lesson), add a

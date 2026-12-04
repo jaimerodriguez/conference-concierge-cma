@@ -5,6 +5,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### 2026-12-03
+
+#### Added
+- Portal: an Agenda page at `/agenda`, linked from the header. It lists every booked session
+  in time order with its room, track, format and masked speaker contact, and links each talk
+  to its card on the proposal board. Times are shown in the event's time zone (for example
+  "6:30 PM – 6:55 PM PST"); a visitor in another zone also sees each time in their own.
+- `content/event.yaml` has a `timezone` (an IANA name, `America/Los_Angeles`). The Event DB
+  `get_event` tool returns it, and loading the catalog fails on an unknown zone name.
+- Calendar bookings record which proposal they are for: `calendar_events` has a `proposal_id`
+  column, and the Calendar MCP `create_event` tool takes an optional `proposal_id`. A proposal
+  that does not exist, or one that is already booked, is refused. Breaks leave it out. An
+  existing database gets the column added on start; bookings made before this have no link.
+
+#### Changed
+- The Scheduler's instructions tell it to pass `proposal_id` for each talk and to book in the
+  event's local time. The phase 2b copy has the same change. Run `ant apply` so the deployed
+  agent picks it up.
+- The Calendar MCP refuses times that carry a UTC offset (`2026-12-10T18:30-08:00`): bookings
+  are stored as local event time, so an offset would be ambiguous.
+
+#### Removed
+- The `CONCIERGE_TIMEZONE` setting, which nothing read. The event's zone now lives in
+  `content/event.yaml`.
+
 ### 2026-11-30
 
 #### Fixed

@@ -12,8 +12,10 @@ import secrets
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -64,6 +66,39 @@ LIMITS = {
     "abstract": MAX_ABSTRACT_CHARS,
     "abstract_min": MIN_ABSTRACT_CHARS,
 }
+
+
+def _clock(moment: datetime) -> str:
+    return f"{moment.hour % 12 or 12}:{moment:%M} {moment:%p}"
+
+
+def agenda_days(bookings: list[dict[str, Any]], timezone: str) -> list[dict[str, Any]]:
+    """Group bookings by day for the agenda page, with times in the event's time zone.
+
+    Bookings are stored as local times with no offset; this attaches the event's zone, so the
+    page can name it (PST) and a browser can convert each time to the viewer's own zone.
+    """
+    zone = ZoneInfo(timezone)
+    days: dict[str, dict[str, Any]] = {}
+    for booking in bookings:
+        start = datetime.fromisoformat(booking["starts_at"]).replace(tzinfo=zone)
+        end = datetime.fromisoformat(booking["ends_at"]).replace(tzinfo=zone)
+        day = days.setdefault(
+            f"{start:%Y-%m-%d}",
+            {"label": f"{start:%A}, {start:%B} {start.day}, {start.year}", "sessions": []},
+        )
+        day["sessions"].append(
+            {
+                **booking,
+                "start_iso": start.isoformat(timespec="minutes"),
+                "end_iso": end.isoformat(timespec="minutes"),
+                "start": _clock(start),
+                "end": _clock(end),
+                "zone": start.tzname(),
+                "minutes": int((end - start).total_seconds() // 60),
+            }
+        )
+    return list(days.values())
 
 
 @dataclass(frozen=True)
@@ -255,9 +290,22 @@ def build_routes(settings: Settings, store: Store, catalog: Catalog) -> list[Bas
             },
         )
 
+    async def agenda(request: Request) -> Response:
+        bookings = await asyncio.to_thread(store.list_agenda)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "agenda.html",
+            {
+                "catalog": catalog,
+                "days": agenda_days(bookings, catalog.event.timezone),
+                "track_names": {track.id: track.name for track in catalog.tracks},
+            },
+        )
+
     return [
         Route("/", index, name="index"),
         Route("/propose", propose, methods=["POST"], name="propose"),
         Route("/status/{job_id}", status, name="status"),
         Route("/board", board, name="board"),
+        Route("/agenda", agenda, name="agenda"),
     ]

@@ -38,7 +38,9 @@ The "AI Meetup" runs a monthly event. Before each event:
 3. **The organizer accepts talks and the chair builds the agenda.** The chair checks that the
    talks fit in the evening (accepting only those that do), consults its advisor about topic
    and speaker balance before anything is booked, then delegates slot planning to the
-   Scheduler, which pauses for the organizer's approval before booking calendar slots.
+   Scheduler, which pauses for the organizer's approval before booking calendar slots. Each
+   booking is saved with its proposal, and the portal's agenda page (`/agenda`) lists the
+   sessions in the event's time zone (`timezone` in `content/event.yaml`).
 4. **Accepted speakers get a perk.** The Speaker Liaison issues each accepted speaker a
    "CloudCredits" sponsor code through an API whose key lives in a vault.
 5. **Attendees ask questions.** The Attendee Helper answers "Where do I park?" or "Is there

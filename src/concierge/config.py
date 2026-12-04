@@ -35,7 +35,6 @@ class Settings(BaseSettings):
     organizer_password: str = "change-me"
     eventdb_token: str = "change-me"
     cloudcredits_api_key: str = "change-me"
-    timezone: str = "America/Los_Angeles"
     db_path: Path = Path(".concierge/concierge.db")
     state_path: Path = Path(".concierge/state.json")
     otel_content_mode: str = "metadata_only"

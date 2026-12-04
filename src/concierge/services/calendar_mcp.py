@@ -17,11 +17,18 @@ from concierge.services.store import Store
 
 def _parse(value: str) -> datetime:
     try:
-        return datetime.fromisoformat(value)
+        moment = datetime.fromisoformat(value)
     except ValueError as error:
         raise ValueError(
             f"Use ISO 8601 local time such as 2026-12-10T18:30, got {value!r}"
         ) from error
+    if moment.tzinfo is not None:
+        # Bookings are stored in the event's own time zone, so an offset would be ambiguous.
+        raise ValueError(
+            f"Use the event's local time with no UTC offset, such as 2026-12-10T18:30, "
+            f"got {value!r}"
+        )
+    return moment
 
 
 def _log_call(tool: str, detail: str = "") -> str:
@@ -41,7 +48,8 @@ def _log_call(tool: str, detail: str = "") -> str:
 def build_calendar_server(store: Store) -> MCPServer:
     server = MCPServer(
         name="calendar",
-        instructions="The organizer's calendar. Times are local, ISO 8601 (2026-12-10T18:30).",
+        instructions="The organizer's calendar. Times are local to the event's time zone, "
+        "ISO 8601 with no UTC offset (2026-12-10T18:30).",
     )
 
     @server.tool()
@@ -81,14 +89,21 @@ def build_calendar_server(store: Store) -> MCPServer:
         return slots
 
     @server.tool()
-    def create_event(title: str, room: str, starts_at: str, ends_at: str) -> dict[str, Any]:
-        """Book a slot on the organizer's calendar. Fails if the room is already booked."""
+    def create_event(
+        title: str, room: str, starts_at: str, ends_at: str, proposal_id: str | None = None
+    ) -> dict[str, Any]:
+        """Book a slot on the organizer's calendar. Fails if the room is already booked.
+
+        For a talk, pass its `proposal_id` (prop_...): the public agenda page uses it to show
+        the speaker and track. Leave it out for a break or any slot that is not a talk. Each
+        proposal can be booked once."""
         subject = _log_call("create_event", f": booking {title!r} in {room} at {starts_at}")
         return store.add_calendar_event(
             title=title,
             room=room,
             starts_at=_parse(starts_at).isoformat(timespec="minutes"),
             ends_at=_parse(ends_at).isoformat(timespec="minutes"),
+            proposal_id=proposal_id or None,
             # Set by the bearer middleware from the OAuth token: the booking is the organizer's.
             created_by=subject,
         )

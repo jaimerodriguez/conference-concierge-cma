@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -131,6 +132,20 @@ def test_calendar_booking_with_oauth_token_and_refresh(
         },
     )
     assert clash["result"]["isError"] is True
+    # Times are the event's local time. An offset would be ambiguous, so it is refused.
+    offset = call_tool(
+        client,
+        "calendar",
+        tokens["access_token"],
+        "create_event",
+        {
+            "title": "Offset",
+            "room": "Loft",
+            "starts_at": "2026-12-10T19:00-08:00",
+            "ends_at": "2026-12-10T19:25-08:00",
+        },
+    )
+    assert offset["result"]["isError"] is True
 
     slots = call_tool(
         client,
@@ -456,3 +471,80 @@ def test_oauth_use_is_logged_without_any_token(
     for secret in (*tokens.values(), renewed["access_token"], renewed["refresh_token"]):
         if len(str(secret)) > 20:
             assert str(secret) not in caplog.text
+
+
+def test_agenda_page_lists_bookings_in_the_event_time_zone(settings: Settings) -> None:
+    from concierge.catalog import load_catalog
+    from concierge.config import REPO_ROOT
+    from concierge.portal.app import build_routes
+    from concierge.services.app import build_app
+    from concierge.services.store import Store
+
+    catalog = load_catalog(REPO_ROOT / "content")
+    assert catalog.event.timezone == "America/Los_Angeles"
+    store = Store(settings.db_path)
+    routes = build_routes(settings, store, catalog)
+    with TestClient(build_app(settings, catalog=catalog, extra_routes=routes)) as portal:
+        assert "No sessions are scheduled yet" in portal.get("/agenda").text
+
+        member = store.add_member("ada.lovelace@example.com")
+        proposal = store.add_proposal(
+            member_id=member["id"],
+            event_id=catalog.event.id,
+            track="ai-ml",
+            format="talk",
+            title="Engines that think",
+            abstract="An abstract.",
+            source="sample",
+        )
+        slot = {"room": "Main Hall", "created_by": "organizer"}
+        # Booked out of order: the page sorts by start time.
+        store.add_calendar_event(
+            title="Break", starts_at="2026-12-10T18:55", ends_at="2026-12-10T19:05", **slot
+        )
+        booked = store.add_calendar_event(
+            title="Talk: Engines",
+            starts_at="2026-12-10T18:30",
+            ends_at="2026-12-10T18:55",
+            proposal_id=proposal["id"],
+            **slot,
+        )
+        assert booked["proposal_id"] == proposal["id"]
+        # One slot per talk, and only for a proposal that exists.
+        again = {"title": "Again", "starts_at": "2026-12-10T20:00", "ends_at": "2026-12-10T20:25"}
+        with pytest.raises(ValueError, match="already booked"):
+            store.add_calendar_event(proposal_id=proposal["id"], **again, **slot)
+        with pytest.raises(ValueError, match="Unknown proposal"):
+            store.add_calendar_event(proposal_id="prop_missing", **again, **slot)
+
+        page = portal.get("/agenda").text
+        assert "America/Los_Angeles (PST)" in page and "Thursday, December 10, 2026" in page
+        # December is standard time: the offset in the markup lets a browser convert it.
+        assert '<time datetime="2026-12-10T18:30-08:00">6:30 PM</time>' in page
+        # The talk shows the proposal's own title, track and masked speaker; the break does not.
+        assert "Engines that think" in page and "Talk: Engines" not in page
+        assert f"/board#{proposal['id']}" in page and "ad***e@example.com" in page
+        assert page.index("Engines that think") < page.index("Break")
+        assert 'href="http://testserver/agenda" aria-current="page"' in page
+
+
+def test_store_adds_the_proposal_link_to_an_older_calendar_table(tmp_path: Path) -> None:
+    import sqlite3
+
+    from concierge.services.store import Store
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE calendar_events (id TEXT PRIMARY KEY, title TEXT NOT NULL, room TEXT"
+            " NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, created_by TEXT NOT"
+            " NULL, created_at REAL NOT NULL)"
+        )
+    event = Store(path).add_calendar_event(
+        title="Break",
+        room="Loft",
+        starts_at="2026-12-10T19:00",
+        ends_at="2026-12-10T19:10",
+        created_by="organizer",
+    )
+    assert event["proposal_id"] is None

@@ -5,9 +5,10 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from concierge.config import get_settings
 
@@ -38,11 +39,19 @@ class Event(BaseModel):
     id: str
     name: str
     date: str
+    # IANA name, such as America/Los_Angeles. Event times and calendar bookings are local to it.
+    timezone: str
     doors_open: str
     talks_start: str
     talks_end: str
     venue: str
     slots: Slots
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        ZoneInfo(value)  # raises for a name that is not an IANA time zone
+        return value
 
 
 class Catalog(BaseModel):
