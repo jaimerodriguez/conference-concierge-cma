@@ -16,6 +16,7 @@ from typing import Any
 
 import anthropic
 from anthropic import Anthropic
+from opentelemetry import trace
 
 from concierge.config import get_settings
 from concierge.telemetry import get_tracer
@@ -30,6 +31,7 @@ class Decision:
 
     allow: bool
     message: str | None = None  # shown to the agent when denied, so it can adjust
+    automatic: bool = False  # answered by a flag or a default, not by a person at the prompt
 
 
 Approver = Callable[[Any], Decision]
@@ -39,7 +41,9 @@ EventCallback = Callable[[Any], None]
 
 def deny_all(event: Any) -> Decision:
     """The safe default when nobody is watching: never approve on a person's behalf."""
-    return Decision(allow=False, message="No one is available to approve this right now.")
+    return Decision(
+        allow=False, message="No one is available to approve this right now.", automatic=True
+    )
 
 
 @dataclass(frozen=True)
@@ -261,6 +265,17 @@ def follow_session(
                 if needs_answer and event.id not in answered:
                     answered.add(event.id)
                     decision = approver(event)
+                    # Every answer goes on the trace, so a run shows where it paused for a
+                    # person and who (or what) answered.
+                    trace.get_current_span().add_event(
+                        "concierge.human_interaction",
+                        {
+                            "concierge.tool": event.name,
+                            "concierge.mcp_server": getattr(event, "mcp_server_name", None) or "",
+                            "concierge.answer": "yes" if decision.allow else "no",
+                            "concierge.answered_automatically": decision.automatic,
+                        },
+                    )
                     confirmation: dict[str, Any] = {
                         "type": "user.tool_confirmation",
                         "tool_use_id": event.id,

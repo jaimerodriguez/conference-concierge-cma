@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
-from starlette.routing import BaseRoute, Route
+from starlette.routing import BaseRoute, Mount, Route
+from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from concierge.catalog import Catalog
@@ -36,6 +37,7 @@ from concierge.proposals import (
 from concierge.services.store import Store
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def mask_email(address: str) -> str:
@@ -308,4 +310,5 @@ def build_routes(settings: Settings, store: Store, catalog: Catalog) -> list[Bas
         Route("/status/{job_id}", status, name="status"),
         Route("/board", board, name="board"),
         Route("/agenda", agenda, name="agenda"),
+        Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
     ]

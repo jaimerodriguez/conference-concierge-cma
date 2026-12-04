@@ -115,7 +115,7 @@ def review_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(cli, "_client", lambda: object())
     monkeypatch.setattr(
         "concierge.review.run_scheduled_review_now",
-        lambda client, on_event=None: (
+        lambda client, on_event=None, approver=None: (
             calls.append("run")
             or NS(
                 session_id="s",
@@ -156,6 +156,94 @@ def test_review_run_reports_the_count_and_starts(
     assert review_calls == ["run"]
 
 
+def test_review_run_count_limits_the_start_state_and_yes_answers_approvals(
+    review_calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concierge.sessions import deny_all
+
+    rows = [{"id": f"p-{n}"} for n in range(1, 4)]
+    monkeypatch.setattr("concierge.services.store.Store.list_proposals", lambda self, **kw: rows)
+    direct: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "concierge.review.run_review_directly",
+        lambda client, **kw: direct.append(kw) or NS(session_id="s", text="", outcome_result=None),
+    )
+    monkeypatch.setattr(cli, "_finish", lambda result: None)
+    result = CliRunner().invoke(cli.app, ["review", "run", "--count", "2"])
+    assert result.exit_code == 0, result.output
+    assert "Reviewing the oldest 2 (--count); 1 stay submitted" in result.output
+    # The oldest two, as an ordinary session; nobody approves anything by default.
+    assert review_calls == [] and direct[0]["submitted_ids"] == ["p-1", "p-2"]
+    assert direct[0]["left_for_later"] == 1 and direct[0]["approver"] is deny_all
+
+    CliRunner().invoke(cli.app, ["review", "run", "--count", "9", "--yes"])
+    assert direct[1]["submitted_ids"] == ["p-1", "p-2", "p-3"] and direct[1]["left_for_later"] == 0
+    # --yes approves, and the review's output says a person was asked for.
+    monkeypatch.setattr(cli, "_member_email", lambda member_id: None)
+    booking = NS(name="create_event", mcp_server_name="calendar", input={"title": "T", "room": "R"})
+    with cli.console.capture() as shown:
+        decision = direct[1]["approver"](booking)  # type: ignore[operator]
+    assert decision.allow and decision.automatic
+    assert "HUMAN INTERACTION PROMPTED: Book 'T' in R" in shown.get()
+    assert "Answered YES" in shown.get()
+    # Shell commands are answered too: --yes means the run never stops to ask.
+    shell = NS(name="bash", mcp_server_name=None, input={"command": "echo skip"})
+    with cli.console.capture() as shown:
+        assert direct[1]["approver"](shell).allow  # type: ignore[operator]
+    assert "HUMAN INTERACTION PROMPTED: Run this command? echo skip" in shown.get()
+
+
+def test_agenda_build_yes_answers_bookings_without_asking(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+
+    def fake_build(client: object, instruction: object, *, approver: object, **kw: object) -> NS:
+        seen.append(approver)
+        return NS(ok=True, session_id="s")
+
+    monkeypatch.setattr(cli, "_client", lambda: object())
+    monkeypatch.setattr("concierge.review.build_agenda", fake_build)
+    monkeypatch.setattr(cli, "_agenda_summary", lambda result, booked: None)
+    monkeypatch.setattr(cli, "_finish", lambda result: None)
+    monkeypatch.setattr(cli, "_member_email", lambda member_id: None)
+    # Even at a terminal, --yes finishes without offering a reply.
+    monkeypatch.setattr(cli, "_interactive", lambda: True)
+    monkeypatch.setattr(cli.typer, "prompt", lambda *a, **k: pytest.fail("--yes must not prompt"))
+    result = CliRunner().invoke(cli.app, ["agenda", "build", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert len(seen) == 1
+    assert "--yes: every approval" in result.output
+    booking = NS(name="create_event", mcp_server_name="calendar", input={"title": "T", "room": "R"})
+    with cli.console.capture() as shown:
+        decision = seen[0](booking)  # type: ignore[operator]
+    assert decision.allow and decision.automatic
+    assert "HUMAN INTERACTION PROMPTED: Book 'T' in R" in shown.get()
+    # Without --yes a person is asked, as before.
+    monkeypatch.setattr(cli, "_interactive", lambda: False)
+    CliRunner().invoke(cli.app, ["agenda", "build"])
+    assert isinstance(seen[1], cli._AskPerson)
+
+
+def test_agenda_build_count_sets_how_many_proposals_to_accept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[object] = []
+    monkeypatch.setattr(cli, "_client", lambda: object())
+    monkeypatch.setattr(
+        "concierge.review.build_agenda",
+        lambda client, instruction, **kw: asked.append(instruction) or NS(ok=True, session_id="s"),
+    )
+    monkeypatch.setattr(cli, "_agenda_summary", lambda result, booked: None)
+    monkeypatch.setattr(cli, "_finish", lambda result: None)
+    for args in (["agenda", "build"], ["agenda", "build", "--count", "6"]):
+        assert CliRunner().invoke(cli.app, args).exit_code == 0
+    assert "Accept the four highest-scoring reviewed proposals." in str(asked[0])
+    assert "Accept the 6 highest-scoring reviewed proposals." in str(asked[1])
+    assert "the highest-scoring reviewed proposal." in cli.default_agenda_instruction(1)
+    # With your own instruction the number belongs in the instruction.
+    clash = CliRunner().invoke(cli.app, ["agenda", "build", "Accept two", "--count", "2"])
+    assert clash.exit_code != 0 and len(asked) == 2
+
+
 def test_start_state_is_added_to_the_direct_run_kickoff() -> None:
     from pathlib import Path
 
@@ -168,6 +256,9 @@ def test_start_state_is_added_to_the_direct_run_kickoff() -> None:
     assert "2 submitted proposal(s): p-1, p-2" in stated
     empty = load_review_kickoff(managed, [])[0]["description"]
     assert "0 submitted proposal(s): none" in empty
+    assert "more submitted" not in stated
+    limited = load_review_kickoff(managed, ["p-1"], left_for_later=4)[0]["description"]
+    assert "4 more submitted proposal(s) are waiting" in limited and "out of scope" in limited
     assert "START STATE" in load_review_kickoff(managed)[0]["description"]  # source not mutated
 
 

@@ -55,7 +55,7 @@ def _chair_resources(managed: ManagedResources) -> list[dict[str, Any]]:
 
 
 def load_review_kickoff(
-    managed_dir: Path, submitted_ids: list[str] | None = None
+    managed_dir: Path, submitted_ids: list[str] | None = None, *, left_for_later: int = 0
 ) -> list[dict[str, Any]]:
     """Read the review's kickoff events from the deployment file, the single source of truth.
 
@@ -63,6 +63,9 @@ def load_review_kickoff(
     state in the task, so the grader and the agent agree on what was in scope. A scheduled
     firing cannot be told this, so there the agent records the start state itself (see the
     description in the deployment file).
+
+    ``left_for_later`` is how many more submitted proposals exist that this run must not
+    touch (``review run --count``).
     """
     events = _deployment(managed_dir)["initial_events"]
     if submitted_ids is not None:
@@ -71,6 +74,12 @@ def load_review_kickoff(
             f"\nThe start state was checked just before this run: {len(submitted_ids)} "
             f"submitted proposal(s): {found}. Use exactly this start state."
         )
+        if left_for_later:
+            note += (
+                f" {left_for_later} more submitted proposal(s) are waiting, but this run was "
+                "limited on purpose: they are out of scope. Do not review, list, or count them, "
+                "and do not report them as not covered."
+            )
         events = [dict(event) for event in events]
         events[0]["description"] = events[0]["description"].rstrip("\n") + note
     return events
@@ -96,7 +105,11 @@ def review_budget_cents(settings: Settings, *, direct: bool) -> int:
 
 
 def run_scheduled_review_now(
-    client: Anthropic, *, on_event: EventCallback | None = None, settings: Settings | None = None
+    client: Anthropic,
+    *,
+    on_event: EventCallback | None = None,
+    settings: Settings | None = None,
+    approver: Approver = deny_all,
 ) -> SessionResult:
     """Fire the scheduled deployment by hand and follow the session it creates.
 
@@ -110,10 +123,10 @@ def run_scheduled_review_now(
     if run.session_id is None:
         raise RuntimeError(f"The run {run.id} did not create a session: {run.error}")
     # Guide 10 · Step 5: a deployment run is just a session. Follow it like any other.
-    # We are attached this time, but the scheduled firing has nobody watching, so we keep
-    # the same answer the unattended run gets: deny anything that asks.
+    # We are attached this time, but the scheduled firing has nobody watching, so by default
+    # we keep the same answer the unattended run gets: deny anything that asks.
     return follow_session(
-        client, run.session_id, approver=deny_all, on_event=on_event, include_history=True
+        client, run.session_id, approver=approver, on_event=on_event, include_history=True
     )
 
 
@@ -123,6 +136,8 @@ def run_review_directly(
     on_event: EventCallback | None = None,
     settings: Settings | None = None,
     submitted_ids: list[str] | None = None,
+    left_for_later: int = 0,
+    approver: Approver = deny_all,
 ) -> SessionResult:
     """Run the same review as an ordinary session, without the deployment.
 
@@ -139,10 +154,12 @@ def run_review_directly(
         resources=_chair_resources(managed),
         # With workflows on, always give the session a budget: every agent in a run uses tokens.
         budget=budget(settings.agenda_budget_cents),
-        initial_events=load_review_kickoff(settings.managed_dir, submitted_ids),
+        initial_events=load_review_kickoff(
+            settings.managed_dir, submitted_ids, left_for_later=left_for_later
+        ),
     )
     return follow_session(
-        client, session.id, approver=deny_all, on_event=on_event, include_history=True
+        client, session.id, approver=approver, on_event=on_event, include_history=True
     )
 
 

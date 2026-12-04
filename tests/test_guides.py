@@ -22,7 +22,9 @@ def _source_files() -> list[Path]:
         files += [
             file
             for file in candidates
-            if file.is_file() and not SKIPPED_DIRS & set(file.parts) and file.suffix != ".pyc"
+            if file.is_file()
+            and not SKIPPED_DIRS & set(file.parts)
+            and file.suffix not in {".pyc", ".png"}
         ]
     return files
 

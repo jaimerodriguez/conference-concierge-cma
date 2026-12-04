@@ -275,6 +275,11 @@ def test_portal_pages_render(settings: Settings) -> None:
         positions = [form.text.index(field) for field in [*order, 'name="persona"']]
         assert positions == sorted(positions)
         assert 'name="topic"' not in form.text and 'name="custom_topic"' not in form.text
+        # The QR code sits beside the form, after it in the page, and its image is served.
+        assert form.text.index('class="panel qr"') > form.text.index("</form>")
+        assert 'src="http://testserver/static/coco-qr.png"' in form.text
+        qr = portal.get("/static/coco-qr.png")
+        assert qr.status_code == 200 and qr.headers["content-type"] == "image/png"
         assert portal.get("/board").status_code == 200
         good = {"contact_email": "sam@example.com", "persona": "weekend-hacker", "track": "fun"}
         # Every bad submission below is rejected before any model call is made.

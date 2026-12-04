@@ -197,6 +197,8 @@ uv run concierge review run [OPTIONS]
 | --- | --- | --- |
 | `--direct / --no-direct` | off | Start an ordinary session instead of firing the deployment. |
 | `--force / --no-force` | off | Start the review even when no proposal is waiting. |
+| `--count` | none | Review only this many of the waiting proposals, oldest first. The rest stay submitted for a later run. Runs as an ordinary session, like --direct. |
+| `--yes` | off | Answer yes whenever the run pauses for a person's approval. Each one is printed as HUMAN INTERACTION PROMPTED ... Answered YES and recorded on the trace. Without it, a review denies anything that asks. |
 | `--verbose` | off | Also show each reviewer's own tool calls and the raw tool names. |
 
 ## `concierge review runs`
@@ -223,6 +225,8 @@ uv run concierge agenda build [INSTRUCTION] [OPTIONS]
 | --- | --- | --- |
 | `INSTRUCTION (optional)` | none | What to ask the Program Chair. Default: accept the top four, breaking ties for variety, then book. With --session: your reply, or leave it out to re-attach and answer what is waiting. |
 | `--session` | none | Continue this agenda session (sesn_...): answer any booking still waiting for approval, then follow it. |
+| `--count` | none | How many of the highest-scoring reviewed proposals to accept and book, in place of the default four. Not with your own INSTRUCTION or --session: say the number there instead. |
+| `--yes` | off | Never stop to ask: answer yes to every approval (calendar bookings, perk codes, shell commands) and finish without offering a reply. Each approval is printed as HUMAN INTERACTION PROMPTED ... Answered YES and recorded on the trace. |
 | `--verbose` | off | Also show the advisor's token counts and the raw tool names. |
 
 ## `concierge data clear`

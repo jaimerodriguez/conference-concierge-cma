@@ -1,8 +1,26 @@
 {% extends "base.html" %}
+{% block styles %}
+<style>
+  :root { --page: 68rem; }
+  .propose { display: grid; grid-template-columns: minmax(0, 1fr) 28rem; gap: 1.5rem; align-items: start; }
+  .propose form.panel { margin-top: 1rem; }
+  .qr { position: sticky; top: 1rem; text-align: center; padding: 1.25rem; }
+  .qr h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+  /* The code stays dark-on-light in dark mode so phones can still read it. */
+  .qr img { display: block; width: 100%; height: auto; border-radius: .5rem; background: #f5f0e6; image-rendering: pixelated; }
+  .qr p { margin: .75rem 0 0; }
+  .qr a { font-weight: 600; overflow-wrap: anywhere; }
+  @media (max-width: 58rem) {
+    .propose { grid-template-columns: 1fr; }
+    .qr { position: static; max-width: 28rem; margin-inline: auto; }
+  }
+</style>
+{% endblock %}
 {% block body %}
 <h1>Propose a talk</h1>
 <p class="lede">Give your talk for {{ catalog.event.name }} a title. An agent can write the abstract for you, or you can write your own.</p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<div class="propose">
 <form method="post" action="{{ url_for('propose') }}" id="proposal-form" class="panel">
   <label>Contact email address
     <span class="hint">Shown partly hidden on the proposal board, like ja***e@example.com.</span>
@@ -46,6 +64,15 @@
   <p class="muted">Anything you type is checked first. Keep it friendly: nothing sexual or violent.</p>
   <button type="submit" id="submit">Submit talk proposal</button>
 </form>
+
+<aside class="panel qr" aria-labelledby="qr-heading">
+  <h2 id="qr-heading">Scan to propose from your phone</h2>
+  <img src="{{ url_for('static', path='coco-qr.png') }}" width="840" height="840"
+       alt="QR code that opens coco.agenticpraxis.ai">
+  <p class="muted">Point your camera at the code, or go to
+    <a href="https://coco.agenticpraxis.ai/">coco.agenticpraxis.ai</a></p>
+</aside>
+</div>
 
 <script>
   // Shows the abstract field when the box is unchecked. The server checks everything again.

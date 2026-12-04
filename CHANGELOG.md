@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### 2026-12-03
 
 #### Added
+- Portal: the "Propose a talk" page shows a large QR code to the right of the submission
+  form (below it on narrow screens). The code opens `https://coco.agenticpraxis.ai/`, so
+  people in the room can scan it and propose from their phone. The image lives in
+  `src/concierge/portal/static/coco-qr.png` and the portal now serves that folder at `/static`.
+  The code's panel is 28rem wide (first built at 22rem, then enlarged by about 30%).
 - Portal: an Agenda page at `/agenda`, linked from the header. It lists every booked session
   in time order with its room, track, format and masked speaker contact, and links each talk
   to its card on the proposal board. Times are shown in the event's time zone (for example
@@ -18,6 +23,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   column, and the Calendar MCP `create_event` tool takes an optional `proposal_id`. A proposal
   that does not exist, or one that is already booked, is refused. Breaks leave it out. An
   existing database gets the column added on start; bookings made before this have no link.
+
+- `concierge review run --count N` reviews only the oldest N waiting proposals; the rest stay
+  submitted for a later run. It starts an ordinary session (as `--direct` does), because a
+  deployment fires with its saved task and cannot be told which proposals to review.
+- `concierge agenda build --count N` accepts and books the N highest-scoring reviewed
+  proposals in place of the default four. It cannot be combined with your own instruction or
+  `--session`.
+- `concierge review run --yes` and `concierge agenda build --yes` answer yes to every approval
+  the run pauses for (calendar bookings, perk codes, shell commands), instead of denying it
+  (review) or asking you (agenda). Each one prints "HUMAN INTERACTION PROMPTED: <the question>
+  Answered YES (automatically, because of --yes)." With `--yes`, `agenda build` also finishes
+  without offering the optional reply, so the run has no prompts at all.
+- Every approval answer, in any command, is recorded on the `concierge.follow_session` trace
+  span as a `concierge.human_interaction` event with the tool, the answer, and whether it was
+  answered automatically.
 
 #### Changed
 - The Scheduler's instructions tell it to pass `proposal_id` for each talk and to book in the

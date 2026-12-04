@@ -25,7 +25,7 @@ from concierge.publish import (
     restore_placeholders,
 )
 from concierge.services.store import PROPOSAL_STATUSES
-from concierge.sessions import Decision, SessionResult, console_url
+from concierge.sessions import Approver, Decision, SessionResult, console_url, deny_all
 from concierge.state import load_state, update_state
 from concierge.telemetry import setup_telemetry, shutdown_telemetry
 
@@ -190,6 +190,24 @@ class _AskPerson:
 
 
 _ask_person = _AskPerson()
+
+
+def _answer_yes(event: Any) -> Decision:
+    """`--yes`: approve every paused tool call, so a run never stops to ask.
+
+    That includes shell commands, which "a" in ``_AskPerson`` never covers. Each answer is
+    printed, so the run's output still shows where a person would have been asked.
+    """
+    from concierge.progress import describe_approval
+
+    server = getattr(event, "mcp_server_name", None)
+    question = describe_approval(server, event.name, dict(event.input), _member_email)
+    console.print(
+        f"\n[bold yellow]HUMAN INTERACTION PROMPTED:[/bold yellow] {question} "
+        "[bold green]Answered YES[/bold green] (automatically, because of --yes)."
+    )
+    return Decision(allow=True, automatic=True)
+
 
 # Sent when the organizer declines without typing a reason. A bare "declined" once made the
 # Speaker Liaison stop every remaining perk code, so say what the decline covers.
@@ -897,6 +915,24 @@ def review_run(
     force: Annotated[
         bool, typer.Option(help="Start the review even when no proposal is waiting.")
     ] = False,
+    count: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Review only this many of the waiting proposals, oldest first. The rest stay "
+            "submitted for a later run. Runs as an ordinary session, like --direct.",
+            show_default=False,
+        ),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            help="Answer yes whenever the run pauses for a person's approval. Each one is "
+            "printed as HUMAN INTERACTION PROMPTED ... Answered YES and recorded on the trace. "
+            "Without it, a review denies anything that asks.",
+        ),
+    ] = False,
     verbose: Annotated[
         bool,
         typer.Option(
@@ -931,16 +967,35 @@ def review_run(
             "with --force."
         )
         return
+    left_for_later = 0
+    if count is not None and count < waiting:
+        left_for_later = waiting - count
+        submitted = submitted[:count]
+        console.print(
+            f"Reviewing the oldest {count} (--count); {left_for_later} stay submitted for a "
+            "later run."
+        )
+    if count is not None and not direct:
+        # A deployment fires with its saved task, which cannot name which proposals to review.
+        console.print("--count runs the review as an ordinary session (as --direct does).")
+        direct = True
     cents = review_budget_cents(settings, direct=direct)
     console.print(f"Starting the daily review (budget up to ${cents / 100:.2f}).")
+    if yes:
+        console.print("--yes: any approval the run asks for is answered yes and logged here.")
     client = _client()
     progress = _progress("Program Chair", verbose, review_max_rounds(settings.managed_dir))
+    approver: Approver = _answer_yes if yes else deny_all
     if direct:
         result = run_review_directly(
-            client, on_event=progress, submitted_ids=[row["id"] for row in submitted]
+            client,
+            on_event=progress,
+            submitted_ids=[row["id"] for row in submitted],
+            left_for_later=left_for_later,
+            approver=approver,
         )
     else:
-        result = run_scheduled_review_now(client, on_event=progress)
+        result = run_scheduled_review_now(client, on_event=progress, approver=approver)
     if result.outcome_result not in (None, "satisfied"):
         console.print(
             "\n[bold yellow]The grader did not approve this digest "
@@ -994,6 +1049,25 @@ def agenda_build(
             "for approval, then follow it."
         ),
     ] = None,
+    count: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="How many of the highest-scoring reviewed proposals to accept and book, in "
+            "place of the default four. Not with your own INSTRUCTION or --session: say the "
+            "number there instead.",
+            show_default=False,
+        ),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            help="Never stop to ask: answer yes to every approval (calendar bookings, perk "
+            "codes, shell commands) and finish without offering a reply. Each approval is "
+            "printed as HUMAN INTERACTION PROMPTED ... Answered YES and recorded on the trace.",
+        ),
+    ] = False,
     verbose: Annotated[
         bool,
         typer.Option(
@@ -1008,13 +1082,23 @@ def agenda_build(
     """
     from concierge.review import build_agenda
 
+    if count is not None and (instruction is not None or session):
+        raise typer.BadParameter(
+            "--count changes the default instruction, so it cannot be combined with your own "
+            "INSTRUCTION or --session. Say the number in the instruction instead.",
+            param_hint="--count",
+        )
     if instruction is None and not session:
-        instruction = DEFAULT_AGENDA_INSTRUCTION
+        instruction = default_agenda_instruction(count)
     settings = get_settings()
     console.print(
         (f"Continuing {session}" if session else "Asking the Program Chair")
-        + f" (budget up to ${settings.agenda_budget_cents / 100:.2f}). You approve each "
-        "calendar booking; answer a to approve the rest at once."
+        + f" (budget up to ${settings.agenda_budget_cents / 100:.2f}). "
+        + (
+            "--yes: every approval is answered yes and logged here; nothing will ask you."
+            if yes
+            else "You approve each calendar booking; answer a to approve the rest at once."
+        )
     )
     progress = _progress("Program Chair", verbose)
     bookings: list[str] = []
@@ -1033,7 +1117,7 @@ def agenda_build(
         else:
             console.print(f"[cyan]\\[Program Chair][/cyan] {first_sentence(text)}")
 
-    approver = _AskPerson(verbose)
+    approver: Approver = _answer_yes if yes else _AskPerson(verbose)
     while True:
         last_message.clear()
         result = build_agenda(
@@ -1048,7 +1132,7 @@ def agenda_build(
         if last_message and not verbose:
             console.rule("Program Chair")
             console.print(Markdown(last_message[0]))
-        if not result.ok or not _interactive():
+        if yes or not result.ok or not _interactive():
             break
         # The chair may end its turn on a question (a tie, a missing detail). Answer it here
         # and it carries on in the same session, with everything it already knows.
@@ -1088,11 +1172,21 @@ def _agenda_summary(result: SessionResult, booked_now: int) -> None:
     console.print(line)
 
 
-DEFAULT_AGENDA_INSTRUCTION = (
-    "Accept the four highest-scoring reviewed proposals. If scores tie for the last places, "
-    "choose the ones that give the most variety of tracks and speakers, say which you chose "
-    "and why, and do not stop to ask. Then build and book the agenda."
-)
+def default_agenda_instruction(count: int | None = None) -> str:
+    """What `agenda build` asks for when you give no instruction: the top four, or `count`."""
+    if count == 1:
+        pick = "Accept the highest-scoring reviewed proposal. If scores tie for first place"
+        choose = "choose the one that adds the most variety of tracks and speakers, say which"
+    else:
+        pick = (
+            f"Accept the {'four' if count is None else count} highest-scoring reviewed "
+            "proposals. If scores tie for the last places"
+        )
+        choose = "choose the ones that give the most variety of tracks and speakers, say which"
+    return (
+        f"{pick}, {choose} you chose and why, and do not stop to ask. "
+        "Then build and book the agenda."
+    )
 
 
 def _interactive() -> bool:
